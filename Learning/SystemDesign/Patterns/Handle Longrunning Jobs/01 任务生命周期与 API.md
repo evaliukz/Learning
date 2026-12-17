@@ -220,7 +220,7 @@ sequenceDiagram
 
 反过来先写 Queue，可能 Worker 拿到 job ID 时 DB 还不存在该记录。两个独立系统不能靠简单调整调用顺序获得原子性。
 
-### Transactional Outbox：一张订单，附一张待派发的小票
+### Transactional Outbox 一张订单，附一张待派发的小票  + Relay 接力转发消息
 
 在同一个数据库事务中创建 Job 与 Outbox 记录：
 
@@ -244,6 +244,10 @@ flowchart LR
     Q --> W[Worker]
     W -->|Status update| D
 ```
+
+Relay 就是中继、接力转发。 在系统设计中，一个 Relay Server 就像一个中间人，负责接收消息，再把消息转发给目标，而不一定负责处理业务逻辑。在 Real-Time Updates 系统中，Backend 产生了一条消息，但不知道用户连接在哪台服务器上。Relay 可以将消息转发给维护该用户 WebSocket 连接的服务器。
+
+记忆心法：Relay = 接力员，负责把消息从一个地方传到另一个地方。
 
 Relay 可能在消息发成功之后、标记已发送之前崩溃，因此可能重复发布。Worker 仍需要幂等处理。Outbox 解决的是「任务登记和发送意图一起保存」，不是保证网络调用 exactly once。
 
