@@ -205,7 +205,7 @@ source.addEventListener('done', () => source.close());
 
 EventSource 通常发 GET，适合通过 cookie 等方式认证；如果需要 POST 请求体或自定义 Authorization header，常见替代是 fetch streaming，应用自行处理 SSE 解析与重连。不要把长寿命敏感 token 放在容易被日志记录的 URL 中。
 
-### 4.2 为什么断开重连是关键？
+### 4.2 为什么断开重连是关键？curser记录位置+event log保存生成+replay断开地方重读
 
 假设 AI 已输出到 event 102，Wi-Fi 断了。服务端继续生成 103、104。浏览器重新连接时可以携带 `Last-Event-ID: 102`。服务端必须能找到 103、104 并发送，再接实时更新。
 
