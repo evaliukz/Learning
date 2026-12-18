@@ -395,7 +395,7 @@ flowchart TD
 |---|---|---|---|---|
 | Polling | 固定间隔 HTTP GET | 一次响应可批量，但不是持续流 | Client 发起 | 空请求和延迟 |
 | Long Polling | 请求等待更新或超时 | 返回后要重新请求 | Client 发起 | 请求间隙和挂起资源 |
-| SSE | 持续 HTTP response | 是 | 下行事件流 | Proxy/重连/连接管理 |
+| SSE | 持续 HTTP response | 是 | 也是一次http请求，但是response是stream的 | Proxy/重连/连接管理 |
 | WebSocket | 握手后保持连接 | 是 | 双向 | Stateful connection 管理 |
 | WebRTC | 信令 + ICE | 是 | 媒体或数据通道 | NAT、TURN、拓扑复杂度 |
 
