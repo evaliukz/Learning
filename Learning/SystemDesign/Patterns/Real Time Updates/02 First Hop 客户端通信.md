@@ -178,7 +178,7 @@ SSE 单向的意思是这条 response stream 的业务事件只从 Server 到 Cl
 
 ```text
 id: 101
-event: delta
+event: delta [delta是能够只发送变化量就只发送变化量，不要发送所有消息，节省带宽，所有的传输优化能发送delta的就只发送delta]
 data: {"text":"Hello"}
 
 id: 102
