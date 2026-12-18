@@ -152,7 +152,7 @@ sequenceDiagram
 
 **心法：低频事件适合等，高频事件适合流。**
 
-## 4. SSE（Server-Sent Events）：一根持续的下行水管
+## 4. SSE（Server-Sent Events）：收音机
 
 SSE 是一种基于 HTTP 的文本事件流协议。客户端发起一个 HTTP 请求，服务端返回 `Content-Type: text/event-stream`，但不结束这个响应，而是不断发送事件。每发一个事件，不需要客户端再请求一次。
 
