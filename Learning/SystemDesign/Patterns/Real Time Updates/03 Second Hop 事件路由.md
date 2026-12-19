@@ -455,7 +455,196 @@ flowchart LR
 
 **心法：消息可靠保存和在线及时通知是两件事。日志负责留底，Pub/Sub 负责喊一声。**
 
-## 6. Consistent Hashing vs Pub/Sub 如何取舍？
+## 6. Pub/Sub 是一个 Scalable Solution 吗？
+
+Pub/Sub 是一种可以水平扩展（Horizontally Scalable）的架构模式，但单机 Pub/Sub Broker 本身有性能上限。
+
+随着系统规模扩大，我们可以逐步演进架构。
+
+### 6.1. Single Server + 1v1：Local HashMap
+
+David 和 Eva 连接在同一台服务器上，不需要 Pub/Sub。
+
+```mermaid
+flowchart LR
+    A[David] -->|WebSocket| B[Server]
+    B -->|WebSocket| C[Eva]
+```
+
+直接查询服务器本地的 Connection Map 即可。
+
+```python
+connections["eva"].send(message)
+```
+
+- 优点：简单、低延迟、没有额外网络调用。
+- 缺点：受限于单机容量。
+
+### 6.2. Multiple Servers + 1v1：Pub/Sub
+
+David 和 Eva 连接在不同的服务器上。
+
+Server A 不知道 Eva 连接在哪台服务器，因此引入 Pub/Sub。
+
+```mermaid
+flowchart LR
+    A[David] -->|WebSocket| B[Server A]
+    B -->|Publish: user_eva| C[Pub/Sub Broker]
+    C -->|Notify| D[Server B]
+    D -->|WebSocket| E[Eva]
+```
+
+- Server B 提前 Subscribe Eva 的 Channel。
+- Server A 向 Eva 的 Channel Publish 消息。
+- Broker 查找订阅关系，转发给 Server B。
+- Server B 查找本地 Connection Map，发送给 Eva。
+
+**Pub/Sub 解决 Cross-server Routing（跨服务器路由）问题。**
+
+但是随着用户数量增加，单个 Broker 会成为 Bottleneck。
+
+### 6.3. Billion Users：Pub/Sub + Sharding
+
+按照 Channel ID 进行分片，让不同的 Broker 管理不同的 Channel。
+
+```mermaid
+flowchart TD
+    A[Backend] --> B[Hash Channel ID]
+
+    B --> C[Broker 1]
+    B --> D[Broker 2]
+    B --> E[Broker 3]
+
+    C --> F[Gateway A]
+    C --> G[Gateway B]
+    D --> G
+    D --> H[Gateway C]
+    E --> H
+
+    F --> I[Clients]
+    G --> J[Clients]
+    H --> K[Clients]
+```
+
+简化的路由逻辑：
+
+```python
+broker_id = hash(channel_id) % number_of_brokers
+```
+
+实际系统可以使用 Consistent Hashing 或 Hash Slots，减少扩容时的迁移成本。
+
+- 不同 Channel 分布在不同 Broker。
+- Publish 和 Subscribe 使用相同的路由规则。
+- 一个 Gateway 可以订阅多个 Broker。
+- 一个 Broker 可以服务多个 Gateway。
+
+**Sharding 解决单个 Broker 的容量和吞吐量瓶颈。**
+
+### 6.4. Hot Channel：Hierarchical Fan-out
+
+假设一个直播间有 1,000 万在线用户。
+
+即使我们有 100 个 Broker，如果按照 Channel ID 分片，这个直播间仍然可能集中在一个 Broker 上。
+
+这就是 Hot Key / Hot Channel 问题。
+
+解决方案是分层分发（Hierarchical Fan-out）。
+
+```mermaid
+flowchart TD
+    A[Publisher] --> B[Root Broker]
+
+    B --> C[Regional Broker 1]
+    B --> D[Regional Broker 2]
+    B --> E[Regional Broker 3]
+
+    C --> F[Gateway Group A]
+    D --> G[Gateway Group B]
+    E --> H[Gateway Group C]
+
+    F --> I[Millions of Clients]
+    G --> J[Millions of Clients]
+    H --> K[Millions of Clients]
+```
+
+大白话理解：
+
+校长要通知全校一万名学生，不需要自己打一万个电话。
+
+- 校长通知年级主任。
+- 年级主任通知班主任。
+- 班主任通知自己班里的学生。
+
+每一层只负责有限数量的下游节点，分散消息复制和网络传输压力。
+
+### 6.5. 不同场景的 Scalability
+
+| 场景 | 主要挑战 | Solution |
+|---|---|---|
+| 单机 1v1 | 找到连接 | Local HashMap |
+| 多机 1v1 | 跨服务器路由 | Pub/Sub |
+| 十亿用户私聊 | Broker 容量 | Sharding |
+| 普通群聊 | 一对多分发 | Pub/Sub Fan-out |
+| 千万人直播间 | Hot Channel | Hierarchical Fan-out |
+| Broker 宕机 | Availability | Replication + Failover |
+| 用户离线 | Message Loss | Persistent Storage + Cursor |
+
+**一个重要的直觉：**
+
+一亿个不同的 Channel，可能比一个拥有一亿订阅者的 Channel 更容易扩展。
+
+- Many Channels：可以通过 Sharding 分散负载。
+- Hot Channel：需要通过 Hierarchical Fan-out 分散分发压力。
+
+### 6.6. 面试速记心法
+
+| Problem | Solution | 大白话 |
+|---|---|---|
+| Connection Lookup | HashMap | 找连接 |
+| Cross-server Routing | Pub/Sub | 找服务器 |
+| Broker Overload | Sharding | 分摊工作 |
+| Hot Channel | Hierarchical Fan-out | 分层通知 |
+| High Availability | Replication | 准备替补 |
+| Message Durability | Persistent Storage | 消息留底 |
+
+### 7. General Applicable Decision Tree
+
+```mermaid
+flowchart TD
+    A[Real-Time Messaging] --> B{Single Server?}
+
+    B -->|Yes| C[Local HashMap]
+    B -->|No| D[Pub/Sub]
+
+    D --> E{Broker Overloaded?}
+
+    E -->|No| F[Standard Pub/Sub]
+    E -->|Yes| G{Traffic Distribution?}
+
+    G -->|Many Channels| H[Sharding]
+    G -->|Hot Channel| I[Hierarchical Fan-out]
+    G -->|Both| J[Sharding + Hierarchical Fan-out]
+```
+
+### 8. Interview Answer
+
+> Pub/Sub is a scalable messaging pattern, but a single broker has limited capacity.
+> We can horizontally scale brokers by partitioning channels using consistent hashing.
+> However, sharding alone cannot solve the hot channel problem.
+> For high fan-out scenarios, we can introduce hierarchical fan-out to distribute message delivery across multiple layers.
+> Replication and persistent storage can further improve availability and durability.
+
+**永久记忆口诀：**
+
+- 单机找连接，用 HashMap。
+- 跨机找用户，用 Pub/Sub。
+- 用户太多，用 Sharding。
+- 频道太热，用 Hierarchical Fan-out。
+- 害怕宕机，用 Replication。
+- 害怕丢消息，用 Persistent Storage。
+
+## 7. Consistent Hashing vs Pub/Sub 如何取舍
 
 | 比较 | Consistent Hashing | Pub/Sub |
 |---|---|---|
