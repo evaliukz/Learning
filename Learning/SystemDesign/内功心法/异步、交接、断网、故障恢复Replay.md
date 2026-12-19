@@ -52,6 +52,26 @@ flowchart LR
 
 ## 02 · Transactional Outbox 和 Relay 的分工
 
+
+```mermaid
+flowchart LR
+    C[Client] --> A[API]
+    A -->|Single DB transaction| D[(Jobs and Outbox)]
+    A -->|202 after commit| C
+    D --> R[Outbox Relay or CDC]
+    R --> Q[Durable Queue]
+    Q --> W[Worker]
+    W -->|Status update| D
+```
+
+Relay 就是中继、接力转发。 在系统设计中，一个 Relay Server 就像一个中间人，负责接收消息，再把消息转发给目标，而不一定负责处理业务逻辑。在 Real-Time Updates 系统中，Backend 产生了一条消息，但不知道用户连接在哪台服务器上。Relay 可以将消息转发给维护该用户 WebSocket 连接的服务器。
+
+记忆心法：Relay = 接力员，负责把消息从一个地方传到另一个地方。
+
+Relay 可能在消息发成功之后、标记已发送之前崩溃，因此可能重复发布。Worker 仍需要幂等处理。Outbox 解决的是「任务登记和发送意图一起保存」，不是保证网络调用 exactly once。
+
+Queue 暂时不可用时，只要 DB 和 Outbox 能可靠工作、系统有足够容量与恢复机制，就可以在产品允许的范围内继续接单。超过积压或时延预算应拒绝新任务；DB 也失败时不能谎称接单成功。
+
 **Outbox 负责记住「欠下游一条通知」，Relay 负责把这条通知送出去。** 一个管存，一个管发。存下来的交接单能跨过宕机，转发器能在网络恢复后继续送。
 
 想象一家餐厅。前台收款后要通知厨房做菜。前台刚收完钱就换班，接班的人很难靠记忆找出漏掉的订单。把收款记录和厨房小票一起存进系统，接班的人只要继续送还没送妥的小票就行。厨房收到两张相同单号的小票，也只做一份菜。
