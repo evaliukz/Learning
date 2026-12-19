@@ -257,6 +257,161 @@ flowchart LR
 
 Update Service 不必知道用户在哪，也不必知道用户有几台设备。不同 Endpoint 接到消息后找到本地 socket 并发送。Endpoint Server 仍然有连接状态，但业务路由与大型状态不必固定在某个节点上。
 
+
+### 5.3 Pub/Sub 如何在十亿用户中找到目标用户？
+
+Pub/Sub 本质上可以理解为一个巨大的订阅通讯录（Subscription Registry）。
+
+即使有十亿用户，也不需要遍历所有用户。核心思想是**提前登记，按需查表，精准转发**。
+
+假设 David 给 Eva 发一条消息。
+
+#### 5.3.1. Subscribe：用户上线时提前登记
+
+Eva 的手机通过 WebSocket 连接到 Gateway 2。
+
+Gateway 2 做两件事：
+
+1. 在本地内存记录 Eva 的 WebSocket Connection。
+2. 向 Pub/Sub 订阅 `user:eva` 这个 Channel。
+
+**Pub/Sub 内部的 Subscription Map：**
+
+| Channel | Subscribers |
+|---|---|
+| user:david | Gateway 1 |
+| user:eva | Gateway 2 |
+| user:alice | Gateway 3 |
+| user:bob | Gateway 1 |
+
+**Gateway 2 本地的 Connection Map：**
+
+| User ID | WebSocket Connection |
+|---|---|
+| eva | socket_123 |
+| jack | socket_456 |
+| mary | socket_789 |
+
+#### 5.3.2. Publish：有消息时查表转发
+
+David 给 Eva 发送消息，Backend 执行：
+
+```python
+publish("user:eva", "Hello Eva!")
+```
+
+```mermaid
+flowchart TD
+    A[David] --> B[Chat Backend]
+    B -->|Publish user:eva| C[Pub/Sub]
+    C -->|Subscription Map Lookup| D[Gateway 2]
+    D -->|Connection Map Lookup| E[socket_123]
+    E -->|WebSocket| F[Eva 手机]
+```
+
+Pub/Sub 只需要通知订阅了这个 Channel 的 Gateway 2。
+
+本质上可以理解为两次 HashMap Lookup：
+
+```python
+gateway = subscription_map["user:eva"]
+socket = gateway.connection_map["eva"]
+socket.send("Hello Eva!")
+```
+
+#### 5.3.3. Sharding：如何支持十亿用户？
+
+Pub/Sub 自己也可以进行分片（Sharding），让每个 Broker 只管理一部分 Channel。
+
+```mermaid
+flowchart TD
+    A[Backend] --> B[Hash Channel ID]
+    B --> C[Broker 1]
+    B --> D[Broker 2]
+    B --> E[Broker 3]
+    D -->|user:eva| F[Gateway 2]
+    F -->|WebSocket| G[Eva]
+```
+
+例如，假设有 100 个 Broker，简化的路由逻辑：
+
+```python
+shard = hash("user:eva") % 100
+```
+
+Publish 和 Subscribe 使用相同的路由规则，就能找到对应的 Broker。
+
+实际系统可以使用 Consistent Hashing 或 Hash Slots，减少扩容时的数据迁移和重新订阅。
+
+#### 5.3.4. Multi-device：用户同时登录多个设备
+
+如果 Eva 同时登录手机和电脑：
+
+| Channel | Subscribers |
+|---|---|
+| user:eva | Gateway 2, Gateway 5 |
+
+```mermaid
+flowchart TD
+    A[Backend] -->|Publish user:eva| B[Pub/Sub]
+    B --> C[Gateway 2]
+    B --> D[Gateway 5]
+    C -->|WebSocket| E[Eva 手机]
+    D -->|WebSocket| F[Eva 电脑]
+```
+
+Pub/Sub 会通知所有订阅该 Channel 的 Gateway，各自推送到对应设备。
+
+这就是 Fan-out（一对多分发）。
+
+#### 5.3.5. Offline：用户离线怎么办？
+
+普通 Redis Pub/Sub 不提供持久化（Persistence），用户离线期间可能错过消息。
+
+解决方案：
+
+- Online：通过 Pub/Sub 实时推送。
+- Offline：通过 DB 持久化消息。
+- Reconnect：通过 Last Message ID / Cursor 补读遗漏消息。
+- Reliability：通过 Transactional Outbox 保证消息保存后有可靠的发布记录。
+
+#### 5.3.6. 最终架构（End-to-End Flow）
+
+```mermaid
+flowchart TD
+    A[Sender] --> B[Chat Backend]
+    B -->|Transaction| C[(DB + Outbox)]
+    C --> D[Relay]
+    D -->|Publish| E[Pub/Sub Broker]
+    E -->|Subscribe| F[Gateway A]
+    E -->|Subscribe| G[Gateway B]
+    F -->|WebSocket| H[Receiver 手机]
+    G -->|WebSocket| I[Receiver 电脑]
+    H -.->|Reconnect with Cursor| B
+    B -.->|Fetch History| C
+```
+
+#### 5.3.7. 面试速记心法
+
+| Component | Mapping | 大白话 |
+|---|---|---|
+| Sharding | Channel → Broker | 找到哪个分片 |
+| Pub/Sub | Channel → Gateways | 找到哪些服务器 |
+| Gateway | User ID → Sockets | 找到哪些连接 |
+| WebSocket | Socket → Client | 发送给客户端 |
+| Database | Cursor → History | 补回遗漏消息 |
+
+**上线时登记，下线时取消订阅，发消息时查表，断线后补读。**
+
+- DB 负责留底。
+- Outbox 负责防漏发。
+- Relay 负责转发。
+- Pub/Sub 负责找服务器。
+- Gateway 负责找连接。
+- WebSocket 负责实时传输。
+
+> Pub/Sub 不需要知道用户在哪里，它只需要知道哪些服务器订阅了这个用户。
+
 ### 5.3 Topic 如何选？
 
 | 场景 | Topic 例子 | 取舍 |
