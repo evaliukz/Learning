@@ -248,7 +248,7 @@ flowchart LR
 
 **心法：一条流不断写，比每收到一句再问一句更适合高频下行。**
 
-## 5. WebSocket：双方随时说话的电话
+## 5. WebSocket：双方随时说话（办了俱乐部会员）
 
 WebSocket 支持 Full-duplex（全双工）：连接建立之后，客户端和服务端都能随时发送消息。双方不需要每发送一条消息都发一个完整 HTTP request/response。
 
