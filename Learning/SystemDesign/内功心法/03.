@@ -1,0 +1,732 @@
+Eva，你这个发现非常重要。你已经开始从**记忆系统设计的技术手段，转向理解系统设计究竟在解决什么问题**了。
+
+以前看到 Scale Reads，就想到 Cache；看到 Scale Writes，就想到 Sharding；看到高并发，就想到 Queue。
+
+但实际上，这些技术手段解决的问题处于不同的维度，甚至可以同时使用。
+
+我建议你今后用下面这套思维框架来理解所有的 System Design 题目。
+
+# 一、先建立直觉，有五种完全不同的问题
+
+假设你开了一家奶茶店，有 10 个店员，每个人每分钟能做 10 杯奶茶。
+
+整个店每分钟能做 100 杯。
+
+接下来发生了五件不同的事情。
+
+## 问题一，短期高峰 Traffic Spike
+
+平时每分钟只有 50 个顾客。
+
+突然一辆旅游大巴来了，一分钟涌进来 300 个顾客。
+
+但是十分钟之后又恢复正常了。
+
+你会怎么办？
+
+让顾客取号，排队，慢慢做。
+
+你没有必要为了偶尔来一次的旅游大巴，永久雇佣 30 个店员。
+
+这就是为什么需要 **Message Queue**。
+
+**核心矛盾是，现在忙不过来，但等一下有时间处理。**
+
+常用技术：
+
+- Message Queue
+- Buffer
+- Scheduled Scaling
+- Auto Scaling
+- Rate Limiting
+- Backpressure
+
+**记忆心法：短期忙不过来，借未来的时间。**
+
+---
+
+## 问题二，长期处理能力不足 Sustained High Throughput
+
+现在你的奶茶店越来越受欢迎。
+
+每天每分钟稳定地来 300 个顾客，但你每分钟只能做 100 杯。
+
+请问，增加排队区有用吗？
+
+第一分钟，积压 200 杯。
+
+第二分钟，积压 400 杯。
+
+第三分钟，积压 600 杯。
+
+一个小时之后，你已经积压了 12,000 杯奶茶。
+
+哪怕排队区无限大，问题也永远解决不了。
+
+你必须：
+
+- 多雇佣店员。
+- 买更快的机器。
+- 开更多分店。
+- 改进制作流程。
+- 减少重复劳动。
+
+这就是 **Scaling**。
+
+常用技术：
+
+- Horizontal Scaling
+- Vertical Scaling
+- Sharding
+- Read Replicas
+- Caching
+- Batching
+- Indexing
+
+**记忆心法：长期忙不过来，增加生产力，或者减少工作量。**
+
+---
+
+## 问题三，热点 Hot Spot
+
+现在你已经有 10 家奶茶店。
+
+每家店每分钟可以接待 100 人。
+
+整个系统能接待 1,000 人，但是现在只有 500 个顾客。
+
+按道理应该完全够用，对吧？
+
+但是其中 450 个顾客，全部跑去了第一家店。
+
+剩下的 50 个顾客，分散在其他 9 家店。
+
+结果就是：
+
+- 第一家店忙死。
+- 其他九家店闲死。
+- 整个系统平均利用率只有 50%。
+- 用户却一直抱怨系统慢。
+
+这就是 **Hot Spot / Hot Partition / Hot Key**。
+
+```mermaid
+flowchart TD
+    A["500 个请求"] --> B["热门商品 450 个请求"]
+    A --> C["普通商品 50 个请求"]
+
+    B --> D["Shard 1 严重过载"]
+
+    C --> E["Shard 2 空闲"]
+    C --> F["Shard 3 空闲"]
+    C --> G["其他 Shards 空闲"]
+
+    style D fill:#fee2e2,stroke:#dc2626,color:#991b1b
+    style E fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style F fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style G fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
+
+这时候再开十家分店，可能仍然没有用。
+
+因为顾客还是只去第一家店。
+
+你需要改变的是**工作分配方式**。
+
+常用技术：
+
+- Hot Key Replication
+- Local Cache
+- Key Salting
+- Counter Sharding
+- Request Coalescing
+- Better Partition Key
+- Load Balancing
+
+**记忆心法：别人都闲着，只有一个人忙，就要重新分工。**
+
+---
+
+## 问题四，重复劳动 Redundant Work
+
+现在有 1,000 个顾客进店。
+
+他们全部都在问同一个问题。
+
+“芋泥奶茶多少钱？”
+
+每次有人问，店员都跑到后厨，打开电脑，登录数据库，查询价格，再跑回来告诉顾客。
+
+这个时候你需要增加 100 个店员吗？
+
+完全没必要。
+
+你只需要在柜台上放一张写着价格的菜单。
+
+这就是 **Cache**。
+
+假设原来有 100,000 QPS 的数据库查询，缓存命中率达到 99%。
+
+那么数据库现在只需要处理多少？
+
+100,000 × 1% = 1,000 QPS。
+
+你没有增加数据库的处理能力，却让数据库的工作量减少了 99%。
+
+常用技术：
+
+- Cache
+- CDN
+- Local Cache
+- Materialized View
+- Precomputation
+- Request Coalescing
+
+**记忆心法：做过的事情，能不能不要再做？**
+
+---
+
+## 问题五，系统即将被压垮 Overload
+
+现在奶茶店每分钟只能做 100 杯。
+
+突然每分钟来了 100,000 个顾客。
+
+排队区满了，店门口堵死了，收银系统也快崩溃了。
+
+如果你继续接单，很可能导致已经付款的顾客也拿不到奶茶。
+
+这时候你需要做的是：
+
+- 暂停接单。
+- 每个人限制购买数量。
+- 通知外卖平台暂时不要再送订单过来。
+- 暂时取消复杂的定制服务。
+- 优先完成已经付款的订单。
+
+这就是 **Overload Protection**。
+
+常用技术：
+
+- Rate Limiting
+- Backpressure
+- Load Shedding
+- Circuit Breaker
+- Graceful Degradation
+- Bounded Queue
+
+**记忆心法：实在做不完，先保证系统活着。**
+
+---
+
+# 二、最值得永久记忆的一张表
+
+| 问题 | 英文关键词 | 本质 | 主要解决方案 | 生活直觉 |
+|---|---|---|---|---|
+| 短期高峰 | Traffic Spike | 时间分布不均 | Queue、Buffer | 先取号排队 |
+| 长期容量不足 | Capacity Bottleneck | 总处理能力不足 | Scaling、Sharding | 多雇人、开分店 |
+| 热点问题 | Hot Spot | 空间分布不均 | Replication、Salting | 重新分工 |
+| 重复劳动 | Redundant Work | 做了太多不必要的工作 | Cache、CDN | 把菜单贴出来 |
+| 系统过载 | Overload | 继续接单会崩溃 | Backpressure、Load Shedding | 暂停接单 |
+| 单次处理太慢 | High Latency | 每件事本身耗时过长 | Index、Pooling、Parallelism | 改进制作流程 |
+| 机器故障 | Failure | 部分资源不可用 | Replication、Failover | 准备替班人员 |
+
+你会发现，System Design 里面绝大部分技术都在解决这几个问题。
+
+# 三、Scale Reads 和 Scale Writes 又属于什么？
+
+这是你需要建立的第二层认知。
+
+**Read 和 Write 描述你正在做什么工作。**
+
+**Spike、Sustained Load 和 Hot Spot 描述这些工作以什么方式造成压力。**
+
+这两个维度可以自由组合。
+
+| | Read 读请求 | Write 写请求 |
+|---|---|---|
+| 短期高峰 | 突然很多人打开商品页面 | 双十一突然大量下单 |
+| 长期高流量 | 每天几亿人刷 Instagram | 每天产生几十亿条日志 |
+| 热点 | 所有人查看同一条明星推文 | 所有人给同一个视频点赞 |
+| 重复劳动 | 重复查询同一个商品 | 同一个计数器每秒更新十万次，可合并 |
+| 系统过载 | 搜索服务被请求压垮 | 数据库写入速度跟不上 |
+
+所以，当面试官说：
+
+> How would you scale this system?
+
+你脑子里的第一反应应该是先分类。
+
+```mermaid
+flowchart TD
+    A["系统压力过大"] --> B{"什么操作造成压力？"}
+
+    B --> R["Scale Reads"]
+    B ----> W["Scale Writes"]
+
+    R --> R1["短期读高峰"]
+    R --> R2["长期读压力"]
+    R --> R3["热点读"]
+
+    W --> W1["短期写高峰"]
+    W --> W2["长期写压力"]
+    W --> W3["热点写"]
+
+    R1 --> A1["预热缓存 CDN"]
+    R2 --> A2["索引 缓存 读副本"]
+    R3 --> A3["本地缓存 热键复制"]
+
+    W1 --> B1["Queue 异步处理"]
+    W2 --> B2["分片 批量写入"]
+    W3 --> B3["分桶计数 合并更新"]
+
+    style R fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style W fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    style R3 fill:#fee2e2,stroke:#dc2626,color:#991b1b
+    style W3 fill:#fee2e2,stroke:#dc2626,color:#991b1b
+```
+
+注意，图中是优先考虑的方案。实际设计还取决于业务是否允许等待、旧数据以及操作能否拆分。
+
+---
+
+# 四、所有常用技术手段，到底分别解决什么？
+
+这张表建议你收藏。
+
+| 技术 | 短期高峰 | 长期容量 | 热点 | 防止过载 | 核心作用 |
+|---|:---:|:---:|:---:|:---:|---|
+| Queue | ⭐ | — | △ | △ | 把工作推迟到以后处理 |
+| Cache | ✓ | ⭐ | ⭐ | ✓ | 减少重复读取 |
+| CDN | ⭐ | ⭐ | ⭐ | ✓ | 将重复读取分散到边缘 |
+| Local Cache | ✓ | ✓ | ⭐ | ✓ | 避免集中访问远程缓存 |
+| Read Replica | ✓ | ⭐ | ✓ | △ | 多台机器分担读取 |
+| Sharding | △ | ⭐ | △ | △ | 把不同数据分给不同机器 |
+| Consistent Hashing | — | ✓ | △ | — | 增减节点时减少数据迁移 |
+| Key Salting | △ | ✓ | ⭐ | △ | 将集中请求拆到多个键 |
+| Batching | ✓ | ⭐ | ✓ | ✓ | 降低每次操作的平均成本 |
+| Indexing | △ | ⭐ | △ | △ | 减少单次查询工作量 |
+| Load Balancer | ✓ | ✓ | △ | △ | 把可自由分配的请求分散 |
+| Auto Scaling | ✓ | ⭐ | △ | ✓ | 根据需求增加处理能力 |
+| Rate Limiting | ✓ | — | ✓ | ⭐ | 限制进入系统的请求量 |
+| Backpressure | ✓ | — | △ | ⭐ | 让上游根据下游能力减速 |
+| Load Shedding | ✓ | — | ✓ | ⭐ | 主动拒绝部分工作 |
+| Circuit Breaker | △ | — | — | ⭐ | 暂停访问持续失败的依赖 |
+| Connection Pooling | ✓ | ✓ | — | ✓ | 复用连接，控制连接资源 |
+
+⭐ 主要用途，✓ 有帮助，△ 取决于具体场景，— 无法直接解决。
+
+这里有几个特别容易混淆的地方，我们重点讲。
+
+# 五、Queue、Backpressure、Rate Limiting、Load Shedding 到底有什么区别？
+
+这四个东西特别容易混。
+
+假设你是奶茶店老板。
+
+## 1. Queue，排队
+
+顾客来了，你说：
+
+> 可以的，您的订单已经收到了，请稍等。
+
+你接受这份工作，只是晚一点处理。
+
+**Queue 改变的是工作的处理时间。**
+
+## 2. Backpressure，反压
+
+厨房告诉收银员：
+
+> 我这边已经做不过来了，你先慢一点接单，等我腾出位置。
+
+压力从下游传递给上游。
+
+例如：
+
+- Worker 忙不过来，减少从 Queue 拉取消息的速度。
+- 下游处理能力不足，上游暂停发送数据。
+- 有界队列满了，生产者等待可用空间。
+
+**Backpressure 改变的是上游生产工作的速度。** [Reactive Streams](https://www.reactive-streams.org/)
+
+## 3. Rate Limiting，限流
+
+老板提前制定规则：
+
+> 每个顾客每分钟最多购买两杯奶茶。
+
+哪怕厨房现在很空，这条规则也可以继续执行。
+
+当然，限流规则也可以根据系统负载动态调整。
+
+**Rate Limiting 控制的是允许进入系统的请求速率。**
+
+## 4. Load Shedding，丢弃负载
+
+老板发现厨房已经接近崩溃，于是宣布：
+
+> 暂时不接受外卖订单，优先完成店内已经付款的订单。
+
+主动拒绝一部分工作，保护剩下的工作能够顺利完成。
+
+**Load Shedding 控制的是过载时应该放弃哪些工作。** [AWS](https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload/) · [Microsoft Learn](https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling)
+
+### 四者终极对比
+
+| 技术 | 大白话 | 是否接受工作 | 谁做决定 |
+|---|---|---|---|
+| Queue | 你先等一下 | 接受，稍后处理 | 队列系统 |
+| Backpressure | 你先慢一点 | 让上游减速或等待 | 下游反馈 |
+| Rate Limiting | 你每分钟只能来这么多次 | 超额时限制 | 配额或限流规则 |
+| Load Shedding | 我现在顾不过来了 | 主动拒绝部分工作 | 系统过载策略 |
+
+它们完全可以同时存在。
+
+```mermaid
+flowchart TD
+    A["大量用户请求"] --> B{"Rate Limiter"}
+
+    B -->|超过配额| C["拒绝请求"]
+    B -->|允许| D{"系统是否过载？"}
+
+    D -->|严重过载| E["Load Shedding"]
+    D -->|可以接受| F["Bounded Queue"]
+
+    F --> G["Workers"]
+    G --> H["Database"]
+
+    H -.->|处理不过来| G
+    G -.->|Backpressure| F
+    F -.->|队列满，通知上游减速| D
+
+    style C fill:#fee2e2,stroke:#dc2626,color:#991b1b
+    style E fill:#fee2e2,stroke:#dc2626,color:#991b1b
+    style F fill:#fef3c7,stroke:#d97706,color:#78350f
+    style G fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
+
+# 六、为什么 Queue 不能解决长期的 Scale Writes 问题？
+
+这是一个非常值得你在 Senior System Design Interview 里面主动讲出来的知识点。
+
+我们只记一个公式。
+
+**每秒新增积压量 = 每秒进来的工作量 − 每秒完成的工作量。**
+
+假设：
+
+- Producer 每秒产生 10,000 条消息。
+- Consumer 每秒只能处理 6,000 条消息。
+
+那么 Queue 每秒新增 4,000 条消息。
+
+## 情况 A，短期高峰
+
+高峰只持续 10 秒。
+
+积压了 40,000 条消息。
+
+之后流量下降到每秒 2,000 条。
+
+Consumer 每秒处理 6,000 条，扣除新来的 2,000 条，每秒可以消化 4,000 条历史积压。
+
+因此再过 10 秒，队列就清空了。
+
+Queue 非常有效。
+
+## 情况 B，长期高峰
+
+流量一直保持每秒 10,000 条。
+
+| 经过时间 | 积压消息数量 |
+|---|---:|
+| 1 秒 | 4,000 |
+| 10 秒 | 40,000 |
+| 1 分钟 | 240,000 |
+| 10 分钟 | 2,400,000 |
+| 1 小时 | 14,400,000 |
+
+你的 Queue 迟早会满，消息处理延迟也会越来越高。
+
+这时候必须提高 Consumer 的处理能力，或者减少进入系统的工作量。Queue 可以平滑波动，但无法单独消除持续的吞吐缺口。[Microsoft Learn](https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling)
+
+```mermaid
+xychart-beta
+    title "Queue 积压量变化（单位：千条）"
+    x-axis "时间（秒）" [0, 5, 10, 15, 20, 25, 30]
+    y-axis "积压消息数量（千条）" 0 --> 120
+    line [0, 20, 40, 20, 0, 0, 0]
+    line [0, 20, 40, 60, 80, 100, 120]
+```
+
+- 先升后降的线代表短期高峰。
+- 持续上涨的线代表长期处理能力不足。
+
+### 面试时直接说这段
+
+> A message queue can absorb temporary traffic spikes by buffering incoming requests. However, it doesn't increase our underlying processing capacity. If the incoming rate consistently exceeds our processing rate, the backlog will grow indefinitely. We need to scale our consumers or reduce the incoming workload.
+
+这段非常值得背下来。
+
+---
+
+# 七、为什么 Sharding 不一定能解决 Hot Key？
+
+这个知识点和你刚刚学的 Distributed Cache、Kafka、Rate Limiter 全部有关。
+
+假设数据库有 100 万个用户，每个用户都有自己的数据。
+
+我们按照 userId 进行 Sharding。
+
+```mermaid
+flowchart TD
+    A["100 万个不同 User ID"] --> B["Hash userId"]
+
+    B --> C["Shard 1"]
+    B --> D["Shard 2"]
+    B --> E["Shard 3"]
+    B --> F["Shard 4"]
+
+    C --> G["约 25 万用户"]
+    D --> H["约 25 万用户"]
+    E --> I["约 25 万用户"]
+    F --> J["约 25 万用户"]
+
+    style C fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style D fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style E fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style F fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
+
+假设各个用户的访问频率也比较均匀，这个方案就很好。
+
+但是如果突然有一个超级明星，每秒有 100 万人访问他的主页。
+
+这个明星的 userId 永远是同一个。
+
+同一个 userId 经过 Hash，永远找到同一个 Shard。
+
+你增加到 100 台机器，这个明星的数据通常仍然只属于其中一个主分片。
+
+**Sharding 擅长把很多不同的 Key 分散开，却不会自动把同一个 Key 的压力分散开。**
+
+所以要进一步区分。
+
+## Hot Read，热点读
+
+所有人都在问同一个问题。
+
+解决方案是复制答案。
+
+- Local Cache
+- CDN
+- Read Replica
+- Hot Key Replication
+
+例如 100 万人查看明星主页，就把主页复制到许多地方，让大家分散读取。
+
+Read Replica 可以分担原数据库的读负载，Cache 还可以进一步减少重复查询。[Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_ReadRepl.html) · [AWS](https://aws.amazon.com/builders-library/caching-challenges-and-strategies/)
+
+## Hot Write，热点写
+
+所有人都在修改同一个数据。
+
+例如 100 万人给一个视频点赞。
+
+你复制十份完整的计数器，然后每次点赞都去更新十份，会让写入工作量增加。
+
+这时候可以考虑把计数器拆开。
+
+| Key | 点赞数量 |
+|---|---:|
+| video123:likes:1 | 250 |
+| video123:likes:2 | 300 |
+| video123:likes:3 | 200 |
+| video123:likes:4 | 250 |
+| 总计 | 1,000 |
+
+写入时随机选一个子计数器执行原子加一。
+
+读取时把所有子计数器加起来。
+
+这种方法叫 **Write Sharding / Key Salting**，用增加读取和聚合的成本换取更分散的写入压力。[Amazon DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-sharding.html)
+
+但是如果是抢最后一张演唱会门票，就不能简单地这样拆。
+
+因为你必须保证最后一张票只能被卖给一个人。
+
+这就进入了另一个问题。
+
+**Contention，资源竞争。**
+
+---
+
+# 八、Hot Key 和 Contention 也是两个不同的问题
+
+这个区分对于你的 Ticketmaster 系统设计特别重要。
+
+| | Hot Key | Contention |
+|---|---|---|
+| 核心问题 | 太多请求集中在一个对象 | 多个操作竞争修改共享资源 |
+| 关注目标 | Performance | Correctness |
+| 典型场景 | 百万人查看同一商品 | 百万人抢最后一件商品 |
+| 只读请求会出现吗 | 会 | 通常不会产生写冲突 |
+| 低流量也会出现吗 | 相对少见 | 会，两个人就可能冲突 |
+| 主要解决方案 | Cache、Replication、Salting | Conditional Write、Lock、Transaction |
+
+举个极端的例子。
+
+100 万人同时查看 Taylor Swift 演唱会的介绍。
+
+这是 Hot Read。
+
+100 万人同时购买 A 区第 8 排第 12 号座位。
+
+这是 Hot Write 加 Contention。
+
+只有两个人同时购买这张座位。
+
+仍然存在 Contention，但未必存在性能意义上的 Hot Key。
+
+所以：
+
+**Hot Key 问的是，系统忙得过来吗？**
+
+**Contention 问的是，系统会不会做错事情？**
+
+这两个问题经常同时出现，需要分别解决。
+
+---
+
+# 九、把你之前学过的系统设计题全部串起来
+
+| 系统设计题 | 主要问题 | 优先使用的技术 |
+|---|---|---|
+| Bitly 短链接 | 长期大量读取 | Cache、CDN、Read Replica |
+| Twitter 明星推文 | Hot Read | Local Cache、Hot Key Replication |
+| YouTube 浏览量 | Hot Write | Batching、Sharded Counter |
+| Ticketmaster 开票 | Traffic Spike | Virtual Waiting Room、Rate Limiting |
+| Ticketmaster 抢同一座位 | Contention | Conditional Write、Reservation |
+| Ad Click Aggregator | 长期大量写入 | Kafka、Partitioning、Stream Aggregation |
+| Ad Click Aggregator 爆款广告 | Hot Write | Key Salting、Two-stage Aggregation |
+| Dropbox 上传大文件 | Bandwidth、Large Payload | Direct Upload、Multipart Upload |
+| 视频转码 | Long-running Task | Queue、Worker |
+| Kafka 消费者跟不上 | Consumer Lag | Scale Consumers、增加可用并行度、Backpressure |
+| Distributed Cache | Memory Capacity | Sharding |
+| Distributed Cache 节点故障 | Availability | Replication、Failover |
+| Rate Limiter | Overload Protection | Token Bucket、Throttling |
+| ChatGPT 推理请求过多 | Compute Bottleneck | Batching、GPU Scaling、Admission Control |
+
+你可以发现，同一道系统设计题往往包含好几种不同的问题。
+
+这就是为什么面试中最终的架构通常有很多组件。
+
+**每增加一个组件，都应该能够说清楚，它具体解决了哪个问题。**
+
+---
+
+# 十、面试时如何主动发现这些问题？
+
+以后遇到任何系统设计题，尤其是面试官让你讨论 Scalability 的时候，你都可以主动问下面五个问题。
+
+### 第一个，读多还是写多？
+
+> Is this system read-heavy or write-heavy? What's the expected read-to-write ratio?
+
+决定优先研究 Scale Reads 还是 Scale Writes。
+
+### 第二个，短期高峰还是长期高流量？
+
+> Is this traffic sustained throughout the day, or do we expect short bursts of traffic?
+
+决定能否使用 Queue 削峰，还是需要增加长期处理能力。
+
+### 第三个，流量均匀吗？
+
+> Is traffic evenly distributed across keys, or do we expect a small number of extremely popular keys?
+
+决定普通 Sharding 是否足够，是否需要 Hot Key Optimization。
+
+### 第四个，用户可以等待吗？
+
+> Does this operation need to complete synchronously, or can we process it asynchronously?
+
+决定能否使用 Queue、Batching 和 Background Workers。
+
+### 第五个，数据可以旧一点或者丢一点吗？
+
+> Can we tolerate stale reads or occasional data loss, or do we require strict correctness?
+
+决定能否使用 Cache、Async Replication、Eventual Consistency，以及是否需要严格的并发控制。
+
+---
+
+# 十一、最终万能心法
+
+如果你不想背那么多技术名词，我希望你只记住下面这七个问题。
+
+```mermaid
+flowchart TD
+    A["系统遇到瓶颈"] --> B{"到底哪里出了问题？"}
+
+    B --> C["一时做不完"]
+    B --> D["一直做不完"]
+    B --> E["一个人特别忙"]
+    B --> F["重复做同样的事"]
+
+    C --> C1["排队 Queue"]
+    D --> D1["扩容 Scaling"]
+    E --> E1["分流 Hot Key Optimization"]
+    F --> F1["复用 Cache"]
+
+    A ----> G{"还有哪些风险？"}
+
+    G --> H["来得太多会崩溃"]
+    G --> I["大家同时修改会出错"]
+    G --> J["机器坏了怎么办"]
+
+    H --> H1["限流与反压"]
+    I --> I1["并发控制"]
+    J --> J1["复制与故障转移"]
+
+    style A fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    style B fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style G fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+```
+
+| 大白话 | 技术心法 |
+|---|---|
+| 一时做不完 | **排队 Queue** |
+| 一直做不完 | **扩容 Scaling** |
+| 一个人特别忙 | **分流 Load Distribution** |
+| 重复做同样的事情 | **复用 Caching** |
+| 太多人进来会崩溃 | **保护 Overload Protection** |
+| 大家同时修改会出错 | **协调 Concurrency Control** |
+| 担心有人突然不能工作 | **备份 Replication** |
+
+最后，再送你一个更深层的理解。
+
+实际上，系统设计里面很多技术都是一种资源交换。
+
+| 技术 | 用什么换什么 |
+|---|---|
+| Queue | 用等待时间换高峰承受能力 |
+| Cache | 用内存和新鲜度代价换读取速度 |
+| Replication | 用存储和同步成本换可用性与读取能力 |
+| Sharding | 用系统复杂度换总体容量 |
+| Batching | 用少量等待时间换吞吐量 |
+| Index | 用存储空间和写入成本换读取速度 |
+| Rate Limiting | 用部分请求的受限换系统稳定性 |
+| Lock | 用并发性能换正确性 |
+| Precomputation | 用提前计算和存储换查询速度 |
+
+**Senior System Design 最重要的能力，就是先识别瓶颈，再选择愿意付出的代价。**
+
+你以后每学一个新的技术，都可以问自己三个问题。
+
+1. 它到底解决了什么问题？
+2. 它通过什么机制解决这个问题？
+3. 它把成本转移到了哪里？
+
+这三个问题，比单独背下几十张系统架构图更有价值。
