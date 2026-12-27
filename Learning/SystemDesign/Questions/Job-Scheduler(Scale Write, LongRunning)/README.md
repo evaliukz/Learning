@@ -38,3 +38,26 @@ flowchart TD
 - **面试前**，用 06 做一次英语模拟，再合上笔记画 07 的图。每画一个框都说一句去掉它会怎样。
 
 这是一道以 Airflow 类定时任务为背景的系统设计练习，聚焦独立任务。各章中标为“假设”的时间、容量和重试次数都可以随题目调整。图表采用 GitHub 支持的 Mermaid 语法，解压后保留目录结构即可。
+
+
+Delayed Queue（延迟队列）是一种机制，SQS 和 Kafka 是具体的技术产品。
+1. 原理
+普通 Queue 是现在放进去，马上可以取。
+
+Delayed Queue 是现在放进去，指定时间到了才能取，就像提前设置闹钟。
+
+例如，10:00 创建订单，同时放入一条延迟 15 分钟的消息，10:15 Worker 才能取出消息，检查订单是否付款。
+
+2. 用什么实现？
+| 技术 | 是否适合 | 原理 |
+|---|---|---|
+| Amazon SQS | ✅ 原生支持 | DelaySeconds，最长 15 分钟 |
+| Redis Sorted Set | ✅ 常用 | 时间戳作为 Score，定期取出到期任务 |
+| Database | ✅ 简单通用 | `execute_at <= now()`，定期扫描 |
+| Kafka | ⚠️ 无原生通用延迟投递 | 需要额外的调度逻辑 |
+
+3. 面试 Flow Chart 怎么画？
+   
+面试时直接画 Delayed Queue 即可，面试官追问实现时再讲 SQS、Redis 或 Database。
+
+心法：Queue 管谁来做，Delayed Queue 管什么时候可以做。
