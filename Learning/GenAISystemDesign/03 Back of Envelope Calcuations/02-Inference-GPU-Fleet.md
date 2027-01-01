@@ -32,7 +32,7 @@
 文中展示值做了四舍五入，实际计算保留中间精度。**1 天有 24 × 60 × 60 = 86,400 秒。** 两个系统同样每秒来 100 个请求，一个平均写 50 个 token，另一个写 500 个，解码工作量差 10 倍。面试报完 RPS 要接着报长度。
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["日活、频次、峰值倍数"] --> B["每秒模型调用量"]
     C["每次需要的输出长度"] --> D["每秒输出需求"]
     B --> D
@@ -143,7 +143,7 @@ flowchart TD
 ### 推荐落地流程　带着长度分布做压测
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["采样输入、输出和突发模式"] --> B["固定模型与服务目标"]
     B --> C["尝试批量和并发组合"]
     C --> D{"显存能容纳吗"}
@@ -241,3 +241,99 @@ flowchart TD
 **自测。** 把 500 个输出缩短到 250 个，单卡吞吐不变，平均要多少卡？**约 543 张。** 但首字等待未必减半，输入长度和检索耗时没有随之改变。
 
 [返回速记](README.md) · [继续学习 · 03 训练算力和成本](03-Training-Compute.md)
+
+
+以最常见的 **GenAI RAG Assistant（企业知识库问答系统）** 为例，看看 GPU 到底藏在哪里。
+
+- 🔴 **GPU 为主**：计算量大，生产环境通常使用 GPU。
+- 🟡 **GPU 可选**：CPU 也可以，规模大时考虑 GPU 加速。
+- 🟢 **CPU 为主**：传统后端系统设计的范畴。
+
+```mermaid
+flowchart LR
+    A["文档上传与切块"] --> B["文档 Embedding"]
+    C["用户提问 API"] --> D["问题 Embedding"]
+    B -->|建立索引| E[("Vector DB")]
+    D -->|相似度搜索| E
+    E --> F["Reranker 重排"]
+    F -->|组装 Prompt| G["LLM 生成回答"]
+    E -.->|跳过重排| G
+
+    classDef cpu fill:#DCFCE7,stroke:#16A34A,color:#14532D
+    classDef optional fill:#FEF3C7,stroke:#D97706,color:#78350F
+    classDef gpu fill:#FEE2E2,stroke:#DC2626,color:#991B1B,stroke-width:3px
+    class A,C,E cpu
+    class B,D,F optional
+    class G gpu
+```
+
+## ① 放大 LLM 内部，GPU 在干什么？
+
+```mermaid
+flowchart LR
+    A["Prompt 输入"] --> B["Prefill 阅读理解"]
+    B --> C["Decode 生成下一个 Token"]
+    C --> D{"生成结束？"}
+    D -->|否| C
+    D -->|是| E["返回完整回答"]
+    B --> F[("KV Cache 显存")]
+    F --> C
+
+    classDef cpu fill:#DCFCE7,stroke:#16A34A,color:#14532D
+    classDef gpu fill:#FEE2E2,stroke:#DC2626,color:#991B1B,stroke-width:3px
+    class A,D,E cpu
+    class B,C,F gpu
+```
+
+## ② 每个环节为什么需要 GPU？
+
+| 环节 | 硬件 | 大白话理解 |
+|---|---|---|
+| API Gateway | 🟢 CPU | 前台接待顾客 |
+| Authentication | 🟢 CPU | 检查会员身份 |
+| Chunking | 🟢 CPU | 把一本书拆成很多小段 |
+| Embedding | 🟡 可选 | 用模型把文字翻译成一串数字 |
+| Vector DB | 🟢 CPU 为主 | 从图书馆找出相关资料 |
+| Reranker | 🟡 可选 | 请一个小模型重新判断哪些资料最相关 |
+| Prompt Assembly | 🟢 CPU | 把资料和问题装订在一起 |
+| **Prefill** | 🔴 GPU | 仔细读完整份材料 |
+| **Decode** | 🔴 GPU | 一个 token 一个 token 地写答案 |
+| **KV Cache** | 🔴 GPU 显存为主 | 把读过的内容记在手边，避免反复计算 |
+| Guardrails | 🟡 取决于实现 | 规则检查用 CPU，模型检查可能用 GPU |
+| Logging / Monitoring | 🟢 CPU | 记录工作过程 |
+
+## ③ Training 的 GPU 又在哪里？
+
+Training 通常是独立的离线流程。
+
+```mermaid
+flowchart LR
+    A["收集训练数据"] --> B["清洗与标注"]
+    B --> C["模型训练 Training"]
+    C --> D["模型评估 Evaluation"]
+    D -->|通过| E["部署 Inference"]
+    D -->|未通过| C
+
+    classDef cpu fill:#DCFCE7,stroke:#16A34A,color:#14532D
+    classDef gpu fill:#FEE2E2,stroke:#DC2626,color:#991B1B,stroke-width:3px
+    class A,B cpu
+    class C,D,E gpu
+```
+
+## ④ 面试万能心法
+
+**看到模型运行，就考虑 GPU。看到数据存取、业务逻辑、流程调度，就先考虑 CPU。**
+
+| GPU 工作 | BOE 估算重点 |
+|---|---|
+| Embedding | 每秒需要向量化多少 tokens |
+| Reranking | 每秒需要比较多少对文本 |
+| LLM Inference | 每秒需要处理多少输入和输出 tokens |
+| Training | 总计算量 `6 × P × D` |
+| KV Cache | 并发数 × 每条序列的显存占用 |
+
+还有一个特别重要的区别：
+
+**调用 OpenAI API 时，GPU 在服务商那里。自己部署模型时，GPU 才需要你负责采购、调度和容量规划。**
+
+这也是为什么 GenAI Application System Design 和 AI Infrastructure System Design 的面试深度会有很大差异。
