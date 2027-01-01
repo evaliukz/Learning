@@ -67,7 +67,7 @@
 ## 2　会画这一张图，就能讲清引擎内部
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["客户端提交 Prompt"] --> B["Router 选模型、版本与池"]
     B --> C["Tokenizer 分词并估算预算"]
     C --> D{"Scheduler 能接单吗"}
@@ -119,7 +119,7 @@ flowchart TD
 把下面两种路径并排想。查订单的几台应用服务器都能去数据库取状态。写回答的工位把「已经读过的内容」存在自己的显存里。
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["查订单"] --> B["Load Balancer"]
     B --> C["应用服务器 1"]
     B --> D["应用服务器 2"]
@@ -191,7 +191,7 @@ flowchart TD
 假设一页放 16 个 token。一条请求现在有 33 个 token，只用领 3 页，第三页能再放 15 个。逻辑上相邻的页在显存中可以分散，**PagedAttention** 一类实现能依据映射找到它们。分页改善分配方式，同样 33 个有效 token 的原始 K/V 数据并没缩小。
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["本轮需要更多 KV 页"] --> B{"空闲页够吗"}
     B -->|够| C["分配并更新页表"]
     B -->|不够| D["回收无人引用的缓存页"]
@@ -236,7 +236,7 @@ flowchart TD
 固定批前 150 轮最多提供 `3 × 150 = 450` 个位置轮次，实际用掉 `20 + 80 + 150 = 250`，占 **55.6%**。持续补位后多做了 `60 + 70 = 130`，达到 `380 ÷ 450 = 84.4%`。这是示意的**位置占用率**，不能当作实测 GPU 利用率或加速比。C 仍然需要 150 轮。
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["一轮结束"] --> B["移走已完成或取消的请求"]
     B --> C["为在场的 Decode 留预算"]
     C --> D{"还有预算和空页吗"}
