@@ -51,7 +51,7 @@
 | 编排与工具 Agentic Orchestration | 负责查系统、跟进后续的值班主管 | 任务状态、工具参数、回执和下一步 | 步数超限、工具超时、重复动作、权限变化 |
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["客户端"] --> B["负载均衡与 API 网关"]
     B --> C["请求编排与分类"]
     C -->|查资料| D["授权检索与上下文"]
@@ -92,7 +92,7 @@ flowchart TD
 ### 路径 A　离线入库 Ingestion，提前把书编进目录
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["源系统变更"] --> B["队列与后台 Worker"]
     B --> C{"本次是什么变化"}
     C -->|新增或修改| D["保存文档，解析结构与权限"]
@@ -118,7 +118,7 @@ flowchart TD
 ### 路径 B　在线问答 Serving，顾客站在柜台前等
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["网关验证身份、分类与限流"] --> B["取得权限范围和当前版本"]
     B --> C{"授权缓存仍有效吗"}
     C -->|命中| D["复查来源权限和内容版本"]
