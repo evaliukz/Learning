@@ -203,7 +203,7 @@ flowchart LR
 | 存满 30 天，含资料和一套权重 | 75 + 1 + 0.006 | **76.006 TB** |
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["用户资料 1 TB"] --> B["现有存量"]
     C["模型权重 6 GB"] --> B
     D["新增交互 2 TB 每天"] --> E["新增索引 0.5 TB 每天"]
